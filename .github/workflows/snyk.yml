@@ -7,6 +7,7 @@ on:
     branches: [main]
   schedule:
     - cron: '0 6 * * 1'
+  workflow_call:
 
 permissions:
   contents: read
@@ -17,8 +18,6 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    env:
-      SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
     steps:
       - uses: actions/checkout@v4
 
@@ -32,30 +31,43 @@ jobs:
       - name: Install dependencies
         run: yarn install --immutable
 
-      # Fork PRs and repos without the secret don't get a token: skip, don't fail.
-      - name: Warn if SNYK_TOKEN is missing
-        if: ${{ env.SNYK_TOKEN == '' }}
-        run: echo "::warning::SNYK_TOKEN is not set; skipping the Snyk scan."
+      - name: Check SNYK_TOKEN is configured
+        id: has_token
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: echo "set=$([ -n "$SNYK_TOKEN" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Check token availability
+        if: steps.has_token.outputs.set != 'true'
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ] && { [ "${{ github.event.pull_request.head.repo.fork }}" = true ] || [ "${{ github.actor }}" = 'dependabot[bot]' ]; }; then
+            echo "::warning::Snyk is skipped because this pull request cannot access repository secrets."
+          else
+            echo "::error::SNYK_TOKEN is missing."
+            exit 1
+          fi
 
       - name: Install Snyk CLI
-        if: ${{ env.SNYK_TOKEN != '' }}
+        if: steps.has_token.outputs.set == 'true'
         run: npm install -g snyk@1
 
       # Findings go to the Security tab instead of failing the build: several
       # are transitive inside @backstage/* with no upstream fix (the blocking
       # gate on critical advisories is the audit step in ci.yml).
       - name: Snyk open source scan
-        if: ${{ env.SNYK_TOKEN != '' }}
-        run: snyk test --all-projects --severity-threshold=high --sarif-file-output=snyk-oss.sarif
-        continue-on-error: true
+        if: steps.has_token.outputs.set == 'true'
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: snyk test --all-projects --fail-fast --severity-threshold=high --sarif-file-output=snyk-oss.sarif || [ "$?" -eq 1 ]
 
       - name: Snyk code scan
-        if: ${{ env.SNYK_TOKEN != '' }}
-        run: snyk code test --sarif-file-output=snyk-code.sarif
-        continue-on-error: true
+        if: steps.has_token.outputs.set == 'true'
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: snyk code test --sarif-file-output=snyk-code.sarif || [ "$?" -eq 1 ]
 
       - name: Upload Snyk results to code scanning
-        if: ${{ env.SNYK_TOKEN != '' && hashFiles('snyk-*.sarif') != '' }}
+        if: ${{ always() && steps.has_token.outputs.set == 'true' && github.ref_type != 'tag' && hashFiles('snyk-*.sarif') != '' }}
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: .
