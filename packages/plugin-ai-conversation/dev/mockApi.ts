@@ -152,6 +152,8 @@ export class MockLiteLlmApi implements LiteLlmApiInterface {
     return {
       key: 'sk-mock-...',
       key_alias: request.key_alias ?? 'mock-key',
+      created_at: iso(0),
+      spend: 0,
       user_id: ME,
       team_id: 'platform-eng',
     };
@@ -174,6 +176,34 @@ export class MockLiteLlmApi implements LiteLlmApiInterface {
 
   async getTeams(): Promise<TeamInfo[]> {
     return teams;
+  }
+
+  async connectLocalClient(_redirectUri: string, _team?: string) {
+    return { key: 'sk-mock-local-client', team: null };
+  }
+
+  async getObjectNames() {
+    return { vector_stores: [], mcp_servers: [] };
+  }
+
+  async getTeamMemberUsage(): Promise<any> {
+    return { team_id: 'platform-eng', total_spend: 0, members: [] };
+  }
+
+  async getTeamKeyUsage(): Promise<any> {
+    return { team_id: 'platform-eng', keys: [] };
+  }
+
+  async getSpendLogs(): Promise<any> {
+    return { data: [], total: 0, page: 1, pageSize: 25, truncated: false };
+  }
+
+  async getUsersMonitoring(): Promise<any> {
+    return { rows: [], truncated: false, teams: {} };
+  }
+
+  async getQuality(): Promise<any> {
+    return { configured: false };
   }
 
   async getManagedTeams(): Promise<TeamInfo[]> {
