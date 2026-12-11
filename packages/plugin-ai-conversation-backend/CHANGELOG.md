@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.20.2 — 2026-12-11
+
+### Changed
+
+- Updated the Backstage backend dependencies for Backstage 1.57.4. The
+  LiteLLM Governance backend range now accepts 0.38.x and 0.39.x, so a host
+  using either release can share one copy.
+
 ## 0.20.1 — 2026-10-05
 
 ### Fixed
