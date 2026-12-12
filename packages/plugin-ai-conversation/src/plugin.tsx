@@ -2,11 +2,15 @@ import React from 'react';
 import { Chat as ChatIcon, BarChart as BarChartIcon } from '@mui/icons-material';
 import {
   createFrontendPlugin,
+  createFrontendModule,
   ApiBlueprint,
   PageBlueprint,
   fetchApiRef,
 } from '@backstage/frontend-plugin-api';
+import { AppRootWrapperBlueprint } from '@backstage/plugin-app-react';
 import { aiConversationApiRef, AiConversationApi } from './api';
+import { ChatSessionProvider } from './components/ChatSession';
+import { ChatDrawer } from './components/ChatDrawer';
 
 const liteLlmChatApi = ApiBlueprint.make({
   params: defineParams =>
@@ -45,4 +49,21 @@ const analyticsPage = PageBlueprint.make({
 export const aiConversationPlugin = createFrontendPlugin({
   pluginId: 'ai-conversation',
   extensions: [liteLlmChatApi, chatPage, analyticsPage],
+});
+
+/** Optional global drawer. It shares the page's chat session when both are installed. */
+export const aiConversationDrawerModule = createFrontendModule({
+  pluginId: 'app',
+  extensions: [
+    AppRootWrapperBlueprint.make({
+      name: 'ai-conversation-drawer',
+      params: {
+        component: ({ children }) => (
+          <ChatSessionProvider>
+            <ChatDrawer>{children}</ChatDrawer>
+          </ChatSessionProvider>
+        ),
+      },
+    }),
+  ],
 });

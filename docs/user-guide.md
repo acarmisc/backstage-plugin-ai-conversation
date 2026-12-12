@@ -4,6 +4,15 @@ The chat page lives at `/ai-conversation`. It has three columns: your
 conversations on the left, the conversation in the middle, and the sources
 and usage of the latest reply on the right.
 
+## Global drawer
+
+When the host enables `aiConversationDrawerModule`, a floating button opens the
+same chat from any page. <kbd>⌘/Ctrl</kbd>+<kbd>/</kbd> toggles it too. The
+panel does not block the page on desktop and becomes full-screen on small
+screens. Its header starts a new chat, resumes a previous conversation, opens
+the full page, or closes the panel. **Open full page** keeps the active thread
+and any in-progress stream; closing the panel does not stop generation.
+
 ![A conversation grounded in two knowledge bases](images/chat.png)
 
 ## Starting a conversation

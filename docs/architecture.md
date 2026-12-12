@@ -92,7 +92,7 @@ by a total deadline. Compare mode runs one stream per model in parallel.
 
 | Package | Main parts |
 | --- | --- |
-| Frontend | `ChatPage` (layout and key handling), `useThreads` (conversations, streaming via `@ai-sdk/react`, compare mode, persistence sync), components for the sidebar, composer, messages and context panel |
+| Frontend | `ChatSession` (one shared session for page and optional global drawer), `ChatPage`/`ChatDrawer` (surfaces), `useThreads` (conversations, streaming via `@ai-sdk/react`, compare mode, persistence sync), components for the sidebar, composer, messages and context panel |
 | Backend | `router.ts` (routes), `guards.ts` (validation, redaction), `uiMessageStream.ts` (stream adapter), `rag.ts` (retrieval), `skills.ts` and `traits.ts` (prompts), `attachments.ts`, `urlContext.ts` (SSRF-guarded fetch), `persistence.ts` |
 
 Security notes and known gaps are in [SECURITY.md](../SECURITY.md).

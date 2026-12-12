@@ -25,6 +25,7 @@ import { aiConversationApiRef } from '../src/api';
 import { AiConversationApi } from '../src/api';
 import { MockLiteLlmApi } from './mockApi';
 import { MockFetchApi } from './mockFetch';
+import { aiConversationDrawerModule } from '../src/plugin';
 
 // Override the real LiteLLM API with the mock one.
 const mockLiteLlmApi = ApiBlueprint.make({
@@ -100,7 +101,7 @@ const devAiConversationPlugin = createFrontendPlugin({
 
 // Create the app and render.
 const app = createApp({
-  features: [mockFetchModule, devAiConversationPlugin],
+  features: [mockFetchModule, devAiConversationPlugin, aiConversationDrawerModule],
 });
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
