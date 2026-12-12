@@ -30,7 +30,7 @@ The chat plugin reuses all of this by **importing from the govai package**, not 
 | Thread persistence | Client-side ephemeral by default (React state + localStorage); **opt-in server-side persistence** via `litellm.aiConversation.persistence.enabled` (phase16) | LiteLLM is stateless — each turn resends full history anyway, so DB persistence was deferred until users actually asked for cross-device/durable history. Now available as an operator-controlled toggle: `chat_threads` table (`plugin-ai-conversation-backend/migrations/20260819130000_chat_threads.js`), `GET/PUT/DELETE /api/ai-conversation/threads[/:id]`, gated 404 when disabled. When enabled, the backend becomes authoritative — `useChat` loads the server's thread list on mount and syncs the active thread + create/delete/pin/import mutations back; localStorage is kept as a fast local cache/offline fallback either way. Auto-deletion after `ttlDays` (default 30, `0` = unlimited) runs via `coreServices.scheduler` (not a plain interval — DB-backed leader coordination matters here since the target deployment runs 2 Backstage replicas, see "Target environment" below). Message feedback (thumbs up/down) remains its own separate `chat_message_feedback` table/mechanism, a snapshotted event rather than full thread history. |
 | RAG endpoint | `/v1/rag/query` primary, `/v1/chat/completions` + `vector_store_ids` fallback | `/v1/rag/query` is model-agnostic (prepend-context, not provider-native tool). Fallback handles LiteLLM versions where `/rag/query` isn't mounted. |
 | Chat key strategy | Backend auto-mints a dedicated `sk-` key per thread via the master key (`POST /chat/key`), **bound to the user's selected LiteLLM team** (`team_id` — required when `litellm.aiConversation.teamRequired`, default true; validated against the caller's memberships), returned to the browser once and stored in that thread's state; deleted on thread delete or team switch | Superseded the original "user picks an existing key from a dropdown" plan — LiteLLM's `listKeys` only returns hashed/masked tokens, unusable for auth. See `HANDOFF.md` decision #3. Team binding is what makes budget/rate-limit/model-ACL work: LiteLLM resolves all three from `team_id`, so Backstage never has to mirror the governance rules — it only filters the pickers so users can't select something the proxy will reject. Mirrors govai's own key-generation flow (`KeyFormDialog` + `/teams` + opencode-connect's team guard). |
-| UI surfaces | Full chat page at `/ai-conversation` | v1 ships the page. Sidebar modal and home widget are future work. |
+| UI surfaces | Full chat page at `/ai-conversation`; optional non-modal global drawer via `aiConversationDrawerModule` | `ChatSessionProvider` keeps one `useThreads` engine above both surfaces, preserving the active thread and stream across navigation. The page remains standalone-compatible and nested providers are no-ops. Home widget is future work. |
 | Cross-package reuse | Import `LiteLLMClient`, `resolveUserId`, `toLiteLLMUserId`, `getOrProvisionUser`, `ProvisioningError`, types from govai backend; import `LiteLlmApi`, `liteLlmApiRef`, types from govai frontend | Govai is the single source of truth for identity, key management, and the LiteLLM client. Chat plugin adds only chat-specific routes and components. |
 | Skill source | Backstage catalog `Component` entities (`spec.type: chat-skill`), own type — not `app-config.yaml`, not the sibling `ai-agent` type. Bundled SKILL.md directories are the zero-config fallback. | Self-service authoring (any team commits a `catalog-info.yaml`), ownership/RBAC/tags for free. `ai-agent` models externally-invocable, health-probed agents; a skill has no endpoint to probe and would pollute that inventory with permanent `unknown` status. Skill authoring lives in `git@gitlab.az.abssrv.it:innovation/ces-ai-personas.git` (legacy repo name), auto-discovered by the existing GitLab catalog provider — no host app-config change needed. |
 | Skill system-prompt resolution | Server-side, by `skill_id` (catalog entity ref, or a `skill:bundled/<slug>` id) | `/skills` returns picker metadata only (title/description/defaults) — never the system-prompt text. The backend resolves the full entity and prepends the prompt as a system message inside `/chat/stream/v2`, so the prompt never round-trips through the browser and can't be edited via localStorage tampering. The prompt comes from either an inline `chat-skill.acarmisc.org/system-prompt` annotation (legacy, one-liners) or a `system-prompt-ref` pointing at a Markdown `SKILL.md` — fetched via `UrlReaderService` relative to the entity's `backstage.io/managed-by-location`, frontmatter stripped, and `{{include: <path>}}` directives expanded recursively (cycle- and depth-guarded) into one composed prompt (`ref` wins over inline). Composed prompts are cached in-memory for 5 min. See `skills.ts`. |
@@ -257,7 +257,14 @@ const chatPage = PageBlueprint.make({
 
 export const aiConversationPlugin = createFrontendPlugin({
   pluginId: 'ai-conversation',
-  extensions: [liteLlmChatApi, chatPage],
+  extensions: [liteLlmChatApi, chatPage, analyticsPage],
+});
+
+// Optional host feature: an app-plugin module using AppRootWrapperBlueprint.
+// ChatSessionProvider wraps ChatDrawer and the app; ChatPage reuses that provider.
+export const aiConversationDrawerModule = createFrontendModule({
+  pluginId: 'app',
+  extensions: [/* AppRootWrapperBlueprint: ChatSessionProvider + ChatDrawer */],
 });
 ```
 
@@ -296,7 +303,9 @@ backstage-plugin-ai-conversation/
     │       │   └── messageShape.ts
     │       ├── utils/                     # threadGroups, threadMarkdown, citations, suggestions
     │       └── components/
+    │           ├── ChatSession.tsx            # shared provider for page + global drawer
     │           ├── ChatPage.tsx
+    │           ├── ChatDrawer.tsx
     │           ├── ThreadSidebar.tsx
     │           ├── ChatHeader.tsx
     │           ├── WelcomeScreen.tsx
@@ -371,7 +380,7 @@ backstage-plugin-ai-conversation/
 
 - **Bridge/CLI auth for chat** — chat is browser-only. The govai Keycloak bridge is for key minting by the Abby CLI.
 - **Custom chunking/reranker/hybrid search** — LiteLLM's `retrieval_config` gives `top_k` and optional rerank. If fine-grained retrieval control is needed later, build a dedicated retrieval service.
-- **Sidebar modal / home widget** — v1 ships the `/ai-conversation` page only.
+- **Home widget** — the full page and optional global drawer are the shipped surfaces.
 
 ## Known gaps (phase10-16)
 

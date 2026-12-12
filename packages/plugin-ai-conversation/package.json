@@ -1,6 +1,6 @@
 {
   "name": "@acarmisc/backstage-plugin-ai-conversation",
-  "version": "0.20.4",
+  "version": "0.21.0",
   "description": "Backstage frontend plugin for LiteLLM RAG chat — streaming UI with model/KB/key pickers.",
   "backstage": {
     "role": "frontend-plugin",
@@ -46,6 +46,7 @@
     "@backstage/core-components": "^0.18.16",
     "@backstage/core-plugin-api": "^1.13.0",
     "@backstage/frontend-plugin-api": "^1.0.0",
+    "@backstage/plugin-app-react": "^0.3.0",
     "@emotion/react": "^11.11.0",
     "@emotion/styled": "^11.11.0",
     "@mui/icons-material": "^5.18.0",

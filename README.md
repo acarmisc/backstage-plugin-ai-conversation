@@ -25,6 +25,8 @@ rate limits and model access come from the governance you already have.
   in your Backstage database.
 - **Quick to use** — welcome screen with skills and starter prompts, quick
   pickers in the composer, image paste and drag & drop, keyboard shortcuts.
+- **Global drawer** — an optional non-modal panel on every Backstage page,
+  sharing its conversation and stream with the full chat page.
 - **Native look** — built from MUI and `@backstage/core-components` on your
   Backstage theme, light and dark.
 - **Analytics** — usage per skill and model, and feedback totals.
@@ -62,7 +64,7 @@ and streams the model's answer back. Details in
 
 | Package | What it does |
 | --- | --- |
-| [`@acarmisc/backstage-plugin-ai-conversation`](packages/plugin-ai-conversation) | Frontend: the `/ai-conversation` chat page and `/ai-conversation/analytics` |
+| [`@acarmisc/backstage-plugin-ai-conversation`](packages/plugin-ai-conversation) | Frontend: the `/ai-conversation` chat page, `/ai-conversation/analytics`, optional global drawer |
 | [`@acarmisc/backstage-plugin-ai-conversation-backend`](packages/plugin-ai-conversation-backend) | Backend: chat keys, retrieval, streaming proxy, skills, threads, feedback |
 
 ## Requirements
@@ -102,6 +104,23 @@ and streams the model's answer back. Details in
    ```
 
    Add a sidebar link to `/ai-conversation`.
+
+   To enable the global drawer, also register its app module:
+
+   ```ts
+   import aiConversationPlugin, {
+     aiConversationDrawerModule,
+   } from '@acarmisc/backstage-plugin-ai-conversation';
+
+   const app = createApp({
+     features: [aiConversationPlugin, aiConversationDrawerModule /* , ... */],
+   });
+   ```
+
+   The drawer opens with the floating button or <kbd>⌘/Ctrl</kbd>+<kbd>/</kbd>.
+   It is non-modal on desktop and full-screen on small screens. **Open full page**
+   keeps the same active conversation; the module is optional and needs no extra
+   backend configuration.
 
 4. Configure `app-config.yaml`. The LiteLLM keys are shared with the
    governance plugin:

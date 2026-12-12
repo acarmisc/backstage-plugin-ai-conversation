@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.21.0 — 2026-12-12
+
+### Added
+
+- Optional `aiConversationDrawerModule`: a floating button and non-modal right
+  drawer on every Backstage page, with new chat, history, the existing composer,
+  message actions and a full-screen layout on small screens.
+- <kbd>⌘/Ctrl</kbd>+<kbd>/</kbd> toggles the drawer. **Open full page** keeps the
+  active conversation and its in-progress stream.
+- `ChatSessionProvider` shares one `useThreads` engine between the drawer and
+  full page. Nested providers are no-ops, and directly imported `ChatPage`
+  remains standalone-compatible.
+
 ## 0.20.4 — 2026-12-11
 
 ### Changed
