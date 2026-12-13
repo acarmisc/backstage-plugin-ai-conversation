@@ -4,8 +4,6 @@ import {
   Box,
   Button,
   Popover,
-  useTheme,
-  useMediaQuery,
 } from '@mui/material';
 import ArrowDropDownIcon from '@mui/icons-material/ArrowDropDown';
 
@@ -20,8 +18,8 @@ export interface ComposerPillProps {
 
 /**
  * A button that opens a popover with content.
- * Used for Team, Model, KB, Skill pickers in the composer.
- * On small screens, shows icon only.
+ * Used for Team and Model pickers in the composer.
+ * On narrow containers, shows icon only.
  */
 export const ComposerPill: React.FC<ComposerPillProps> = ({
   icon,
@@ -31,8 +29,6 @@ export const ComposerPill: React.FC<ComposerPillProps> = ({
   children,
   showBadge,
 }) => {
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [anchorEl, setAnchorEl] = useState<HTMLButtonElement | null>(null);
   const open = Boolean(anchorEl);
 
@@ -52,6 +48,12 @@ export const ComposerPill: React.FC<ComposerPillProps> = ({
         variant="dot"
         color="warning"
         invisible={!showBadge}
+        sx={{
+          minWidth: 0,
+          maxWidth: 220,
+          flex: '1 1 auto',
+          '@container (min-width: 360px)': { minWidth: 110 },
+        }}
       >
         <Button
           onClick={handleClick}
@@ -60,12 +62,28 @@ export const ComposerPill: React.FC<ComposerPillProps> = ({
           color={isError ? 'error' : 'inherit'}
           startIcon={icon}
           endIcon={<ArrowDropDownIcon />}
+          fullWidth
           sx={{
             textTransform: 'none',
+            minWidth: 0,
+            px: 1,
+            justifyContent: 'flex-start',
           }}
-          title={isMobile ? label : undefined}
+          title={`${label}: ${String(value ?? '')}`}
         >
-          {!isMobile && value}
+          <Box
+            component="span"
+            sx={{
+              display: 'none',
+              '@container (min-width: 360px)': { display: 'block' },
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {value}
+          </Box>
         </Button>
       </Badge>
 

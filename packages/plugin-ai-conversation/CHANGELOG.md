@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.21.1 — 2026-12-13
+
+### Changed
+
+- Team and model remain the primary composer controls. Knowledge, skill and
+  response settings are grouped under **Advanced**, with a dot when customized.
+- The toolbar stays on one row: long team/model names use ellipsis, actions stay
+  aligned to the right, and container queries adapt the controls to the drawer
+  instead of assuming that a large monitor means a wide composer.
+
 ## 0.21.0 — 2026-12-12
 
 ### Added

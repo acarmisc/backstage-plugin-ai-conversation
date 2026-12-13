@@ -217,7 +217,7 @@ Replaced the original hand-rolled `useChat.ts` (manual SSE reader, abort-per-mes
 | `ThreadSidebar` | Left rail: brand, New chat, search, date-grouped history (`utils/threadGroups.ts`) with inline rename and a per-thread menu (rename/pin/export JSON or Markdown/delete with confirm); footer with import, storage indicator and Analytics link. Collapses to an icon rail. |
 | `ChatHeader` | Renamable title, context chips (skill, KBs, web, compare), Compare button, More menu (copy/export Markdown, export JSON, shortcuts), right-rail toggle. |
 | `WelcomeScreen` | Empty state: active team/model, team picker when required, skill cards, starter prompts (`utils/suggestions.ts`). |
-| `ChatComposer` | Composer card: chips for staged files and `#url`, textarea, `ComposerPill` pickers (Team/Model/Knowledge/Skill, popovers opening upwards), Tune button, attach + paste + drag & drop, send/stop, budget line. |
+| `ChatComposer` | Composer card: chips for staged files and `#url`, textarea, primary `ComposerPill` pickers (Team/Model with container-aware ellipsis), `AdvancedOptions` (Knowledge/Skill/Response settings), attach + paste + drag & drop, send/stop, budget line. |
 | `SettingsDrawer` | The Tune drawer: Tone/Focus/Verbosity, Reasoning effort, Web search, extra instructions, reset. |
 | `ComparePopover` | Picks 2–3 team-scoped models for compare mode; turns it on, updates it or turns it off. |
 | `ContextPanel` | Right rail: Sources/Usage tabs. Falls back to the last answer's `data-citations` (`utils/citations.ts`) when no live stream reported any. |
@@ -310,6 +310,7 @@ backstage-plugin-ai-conversation/
     │           ├── ChatHeader.tsx
     │           ├── WelcomeScreen.tsx
     │           ├── ChatComposer.tsx
+    │           ├── AdvancedOptions.tsx
     │           ├── ComposerPill.tsx
     │           ├── SettingsDrawer.tsx
     │           ├── ComparePopover.tsx
