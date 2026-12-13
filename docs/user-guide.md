@@ -45,9 +45,9 @@ The buttons under the message box change the next turn of this conversation:
 | --- | --- |
 | **Team** | The team the conversation's key belongs to |
 | **Model** | The model that answers; only models your team can call are listed |
-| **Knowledge** | Knowledge bases to search before answering; the team's own are preselected |
-| **Skill** | A system prompt preset (for example *Code Reviewer*); it may preselect a model and knowledge bases |
-| **Tune** (sliders icon) | Opens *Conversation settings* (below); a dot on the icon means something differs from the defaults |
+| **Advanced** (sliders icon) | Groups **Knowledge**, **Skill** and **Response settings**; a dot means at least one option differs from the defaults |
+| **Knowledge**, inside Advanced | Knowledge bases to search before answering; the team's own are preselected |
+| **Skill**, inside Advanced | A system prompt preset (for example *Code Reviewer*); it may preselect a model and knowledge bases |
 
 Other inputs:
 
@@ -61,7 +61,7 @@ Other inputs:
 - **Budget** — the line under the composer shows what the conversation's key
   has spent out of its budget.
 
-### Conversation settings (Tune)
+### Conversation settings (Advanced → Response settings)
 
 ![Conversation settings](images/tune-drawer.png)
 

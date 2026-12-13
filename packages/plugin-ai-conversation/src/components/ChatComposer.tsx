@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   Avatar,
-  Badge,
   Box,
   Button,
   Chip,
@@ -18,19 +17,15 @@ import AttachFileIcon from '@mui/icons-material/AttachFile';
 import CloseIcon from '@mui/icons-material/Close';
 import GroupsIcon from '@mui/icons-material/Groups';
 import LinkIcon from '@mui/icons-material/Link';
-import MenuBookIcon from '@mui/icons-material/MenuBook';
-import PsychologyIcon from '@mui/icons-material/Psychology';
 import StopIcon from '@mui/icons-material/Stop';
-import TuneIcon from '@mui/icons-material/Tune';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
 import SendIcon from '@mui/icons-material/Send';
 import type { FileUIPart } from 'ai';
 
 import { ComposerPill } from './ComposerPill';
+import { AdvancedOptions } from './AdvancedOptions';
 import { TeamPicker } from './TeamPicker';
 import { ModelPicker } from './ModelPicker';
-import { VectorStorePicker } from './VectorStorePicker';
-import { SkillPicker } from './SkillPicker';
 import { SettingsDrawer, hasCustomSettings } from './SettingsDrawer';
 import type { ChatConfig, ChatTeamInfo, ChatTraits, ReasoningEffort, Skill, UrlContextPreview } from '../types';
 
@@ -232,8 +227,6 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
   const showAttachments = stagedFiles.length > 0 || !!attachError;
 
   const selectedTeam = teams.find(t => t.team_id === teamId);
-  const selectedSkill = skills.find(s => s.id === skillId);
-  const kbCount = vectorStoreIds.length;
 
   const isTeamMissing = config.teamRequired && !teamId;
 
@@ -268,8 +261,9 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             ...(dragOver ? { borderColor: 'primary.main' } : {}),
             display: 'flex',
             flexDirection: 'column',
-            gap: 1.5,
+            gap: 1.25,
             p: 2,
+            containerType: 'inline-size',
           }}
         >
           {/* Staged images and URL preview chips */}
@@ -329,15 +323,20 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             direction="row"
             spacing={1}
             sx={{
-              alignItems: 'flex-end',
+              alignItems: 'center',
               justifyContent: 'space-between',
+              minWidth: 0,
             }}
           >
-            {/* Left: pill selectors */}
-            <Stack direction="row" spacing={0.75} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            {/* Team and model stay primary; all other controls live in Advanced. */}
+            <Stack
+              direction="row"
+              spacing={0.5}
+              sx={{ alignItems: 'center', flex: 1, minWidth: 0, flexWrap: 'nowrap' }}
+            >
               {/* Team pill */}
               <Tooltip title={isTeamMissing ? 'Select a team' : ''}>
-                <Box sx={{ display: 'flex' }}>
+                <Box sx={{ display: 'flex', flex: '1 1 auto', minWidth: 0, maxWidth: 220 }}>
                   <ComposerPill
                     icon={<GroupsIcon />}
                     label="Team"
@@ -371,64 +370,28 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                 />
               </ComposerPill>
 
-              {/* Knowledge bases pill */}
-              <ComposerPill
-                icon={<MenuBookIcon />}
-                label="Knowledge"
-                value={kbCount > 0 ? `${kbCount}` : 'None'}
-              >
-                <VectorStorePicker
-                  value={vectorStoreIds}
-                  onChange={onVectorStoreIdsChange}
-                  defaultVectorStoreIds={config.defaultVectorStoreIds}
-                  extraStores={teamVectorStores}
-                />
-              </ComposerPill>
-
-              {/* Skill pill */}
-              <ComposerPill
-                icon={<PsychologyIcon />}
-                label="Skill"
-                value={selectedSkill?.title || 'None'}
-              >
-                <SkillPicker
-                  value={skillId}
-                  skills={skills}
-                  onChange={onSkillChange}
-                />
-              </ComposerPill>
-
-              {/* Tune button - opens settings drawer */}
-              <Tooltip title="Conversation settings">
-                <Box sx={{ display: 'flex' }}>
-                  <IconButton
-                    aria-label="Conversation settings"
-                    onClick={() => setSettingsDrawerOpen(true)}
-                    size="small"
-                  >
-                    <Badge
-                      variant="dot"
-                      color="primary"
-                      invisible={
-                        !hasCustomSettings({
-                          toneId,
-                          focusId,
-                          verbosityId,
-                          reasoningEffort,
-                          webSearch,
-                          customSystemPrompt,
-                        })
-                      }
-                    >
-                      <TuneIcon fontSize="small" />
-                    </Badge>
-                  </IconButton>
-                </Box>
-              </Tooltip>
+              <AdvancedOptions
+                vectorStoreIds={vectorStoreIds}
+                onVectorStoreIdsChange={onVectorStoreIdsChange}
+                defaultVectorStoreIds={config.defaultVectorStoreIds}
+                teamVectorStores={teamVectorStores}
+                skillId={skillId}
+                skills={skills}
+                onSkillChange={onSkillChange}
+                settingsCustomized={hasCustomSettings({
+                  toneId,
+                  focusId,
+                  verbosityId,
+                  reasoningEffort,
+                  webSearch,
+                  customSystemPrompt,
+                })}
+                onOpenSettings={() => setSettingsDrawerOpen(true)}
+              />
             </Stack>
 
             {/* Right: attach + send/stop */}
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', flexShrink: 0 }}>
               {/* Attach button */}
               <Tooltip title="Attach images (or paste / drop them)">
                 <IconButton
