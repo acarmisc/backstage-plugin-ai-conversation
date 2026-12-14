@@ -153,6 +153,8 @@ export interface AiConversationConfig {
   /** Model ids hidden from the picker — case-insensitive exact match, or a
    * prefix when the entry ends in `*`. See config.d.ts. */
   excludedModels?: string[];
+  /** Offer the Backstage Actions Registry to the model as tools. */
+  actionsEnabled: boolean;
 }
 
 /** Body of `PUT /threads/:id`. `data` is stored and returned opaquely — the

@@ -1,11 +1,8 @@
 import type { Response } from 'express';
 import { Readable } from 'stream';
-import {
-  createUIMessageStream,
-  pipeUIMessageStreamToResponse,
-  UIMessageChunk,
-} from 'ai';
+import { createUIMessageStream, pipeUIMessageStreamToResponse, UIMessageChunk } from 'ai';
 import type { SearchResult, UsageInfo } from './types';
+import { toToolContent, type ChatTools } from './actions';
 
 /** Bounds how long the *connection* (and first byte) may take. Deliberately
  * not applied to the whole response: attaching a timeout signal to `fetch`
@@ -27,6 +24,21 @@ export interface NormalizedLiteLLMChunk {
   searchResults?: SearchResult[];
   usage?: UsageInfo;
   error?: string;
+  /** Raw OpenAI `delta.tool_calls` fragments, merged by `index`. */
+  toolCalls?: Array<{
+    index: number;
+    id?: string;
+    function?: { name?: string; arguments?: string };
+  }>;
+}
+
+/** Upper bound on model round-trips per turn when tools are offered. */
+const MAX_TOOL_STEPS = 5;
+
+interface PendingToolCall {
+  id: string;
+  name: string;
+  arguments: string;
 }
 
 /** LiteLLM reports errors in several shapes — a string, `{ message }`, or a
@@ -58,6 +70,7 @@ export function parseLiteLLMChunk(raw: any): NormalizedLiteLLMChunk | null {
   const delta = raw?.choices?.[0]?.delta;
   const content = delta?.content ?? delta?.reasoning_content;
   if (typeof content === 'string') chunk.delta = content;
+  if (Array.isArray(delta?.tool_calls)) chunk.toolCalls = delta.tool_calls;
 
   if (Array.isArray(raw?.search_results)) {
     chunk.searchResults = raw.search_results.map((r: any): SearchResult => ({
@@ -75,7 +88,7 @@ export function parseLiteLLMChunk(raw: any): NormalizedLiteLLMChunk | null {
     };
   }
 
-  const hasContent = chunk.delta || chunk.searchResults || chunk.usage;
+  const hasContent = chunk.delta || chunk.searchResults || chunk.usage || chunk.toolCalls;
   return hasContent ? chunk : null;
 }
 
@@ -139,6 +152,9 @@ export interface ProxyUIMessageStreamOptions {
   connectTimeoutMs?: number;
   /** Injectable for tests; defaults to IDLE_TIMEOUT_MS. */
   idleTimeoutMs?: number;
+  /** Tools offered to the model. When the model calls them, they run here
+   * and the conversation is re-sent, up to MAX_TOOL_STEPS round-trips. */
+  tools?: ChatTools;
 }
 
 /**
@@ -147,9 +163,7 @@ export interface ProxyUIMessageStreamOptions {
  * — the pre-migration raw-SSE `/chat/stream` passthrough was removed once
  * the frontend moved fully onto `@ai-sdk/react`.
  */
-export async function proxyUIMessageStream(
-  opts: ProxyUIMessageStreamOptions,
-): Promise<void> {
+export async function proxyUIMessageStream(opts: ProxyUIMessageStreamOptions): Promise<void> {
   const {
     upstreamUrl,
     upstreamBody,
@@ -159,11 +173,10 @@ export async function proxyUIMessageStream(
     prelude,
     connectTimeoutMs = UPSTREAM_CONNECT_TIMEOUT_MS,
     idleTimeoutMs = IDLE_TIMEOUT_MS,
+    tools,
   } = opts;
   const controller = new AbortController();
   res.on('close', () => controller.abort());
-
-  const state: UIMessageStreamState = { textId: 'msg-0', textStarted: false };
 
   const stream = createUIMessageStream({
     onError: error => {
@@ -176,113 +189,206 @@ export async function proxyUIMessageStream(
         writer.write(chunk);
       }
 
-      // A manual, cancellable timer rather than AbortSignal.timeout(): the
-      // latter can't be cleared, so it would abort the (now open) response
-      // body 30s in, reintroducing the very cap this change removes.
-      const connectController = new AbortController();
-      let connectTimedOut = false;
-      const connectTimer = setTimeout(() => {
-        connectTimedOut = true;
-        connectController.abort();
-      }, connectTimeoutMs);
-
-      let upstream: globalThis.Response;
-      try {
-        upstream = await fetch(upstreamUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${userKey}`,
-            Accept: 'text/event-stream',
+      const body = upstreamBody as Record<string, any>;
+      const messages: unknown[] = [...(body.messages ?? [])];
+      const steps = tools ? MAX_TOOL_STEPS : 1;
+      for (let step = 0; step < steps; step++) {
+        // Last round goes without tools so the model has to answer in text.
+        const withTools = tools && step < steps - 1;
+        const result = await streamStep(
+          writer,
+          {
+            ...body,
+            messages,
+            ...(withTools ? { tools: tools.definitions } : {}),
           },
-          body: JSON.stringify(upstreamBody),
-          signal: AbortSignal.any([controller.signal, connectController.signal]),
+          `msg-${step}`,
+        );
+        if (!result) return; // client gone: writing would throw
+        if (result.toolCalls.length === 0 || !tools) break;
+
+        messages.push({
+          role: 'assistant',
+          content: result.text || null,
+          tool_calls: result.toolCalls.map(c => ({
+            id: c.id,
+            type: 'function',
+            function: { name: c.name, arguments: c.arguments },
+          })),
         });
-      } catch (err: any) {
-        // Client went away — nothing to report, and writing would throw.
-        if (err.name === 'AbortError' && !connectTimedOut) return;
-        const message = connectTimedOut
-          ? 'upstream request timed out'
-          : err.message || 'upstream fetch failed';
-        writer.write({ type: 'error', errorText: message });
-        writer.write({ type: 'finish' });
-        return;
-      } finally {
-        // Headers are in (or the fetch failed) — the body read is governed
-        // by the idle timer from here on.
-        clearTimeout(connectTimer);
-      }
-
-      if (!upstream.ok || !upstream.body) {
-        const text = await upstream.text().catch(() => '');
-        writer.write({
-          type: 'error',
-          errorText: `upstream ${upstream.status}: ${text || upstream.statusText}`,
-        });
-        writer.write({ type: 'finish' });
-        return;
-      }
-
-      const nodeStream = Readable.fromWeb(upstream.body as any);
-      const decoder = new TextDecoder();
-      let buffer = '';
-      // One idle timer for the whole read loop, reset after every chunk.
-      // Aborting it ends the loop via the same AbortError path below; the
-      // flag distinguishes "upstream went quiet" from "client disconnected".
-      let idleTimedOut = false;
-      let idleTimer: ReturnType<typeof setTimeout> | undefined;
-      const resetIdleTimer = () => {
-        if (idleTimer) clearTimeout(idleTimer);
-        idleTimer = setTimeout(() => {
-          idleTimedOut = true;
-          nodeStream.destroy(new Error('upstream stream idle'));
-        }, idleTimeoutMs);
-      };
-
-      try {
-        resetIdleTimer();
-        for await (const chunkBuf of nodeStream) {
-          resetIdleTimer();
-          buffer += decoder.decode(chunkBuf as Buffer, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
-
-          for (const line of lines) {
-            const trimmed = line.trim();
-            if (!trimmed.startsWith('data:')) continue;
-            const payload = trimmed.slice(5).trim();
-            if (payload === '[DONE]') continue;
-
-            let raw: any;
-            try {
-              raw = JSON.parse(payload);
-            } catch {
-              continue; // partial JSON — skip, next chunk reassembles
-            }
-
-            const normalized = parseLiteLLMChunk(raw);
-            if (!normalized) continue;
-            for (const uiChunk of toUIMessageChunks(normalized, state)) {
-              writer.write(uiChunk);
-            }
+        for (const call of result.toolCalls) {
+          let content: string;
+          try {
+            const input = JSON.parse(call.arguments || '{}');
+            writer.write({
+              type: 'tool-input-available',
+              toolCallId: call.id,
+              toolName: call.name,
+              input,
+            });
+            const output = await tools.execute(call.name, input);
+            writer.write({
+              type: 'tool-output-available',
+              toolCallId: call.id,
+              output,
+            });
+            content = toToolContent(output);
+          } catch (err: any) {
+            const errorText = err?.message || 'tool call failed';
+            writer.write({
+              type: 'tool-output-error',
+              toolCallId: call.id,
+              errorText,
+            });
+            content = `Error: ${errorText}`;
           }
+          messages.push({ role: 'tool', tool_call_id: call.id, content });
         }
-      } catch (err: any) {
-        if (idleTimedOut) {
-          writer.write({ type: 'error', errorText: 'upstream stream timed out' });
-        } else if (err.name !== 'AbortError') {
-          writer.write({ type: 'error', errorText: err.message || 'stream read failed' });
-        }
-      } finally {
-        if (idleTimer) clearTimeout(idleTimer);
-      }
-
-      if (state.textStarted) {
-        writer.write({ type: 'text-end', id: state.textId });
+        if (controller.signal.aborted) return;
       }
       writer.write({ type: 'finish' });
     },
   });
+
+  /** One upstream round-trip. Returns null when the client went away;
+   * otherwise the step's text and any tool calls the model asked for
+   * (none after an error, which is already written to the stream). */
+  async function streamStep(
+    writer: { write: (chunk: UIMessageChunk) => void },
+    stepBody: unknown,
+    textId: string,
+  ): Promise<{ text: string; toolCalls: PendingToolCall[] } | null> {
+    const state: UIMessageStreamState = { textId, textStarted: false };
+    let text = '';
+    const toolCalls: PendingToolCall[] = [];
+
+    // A manual, cancellable timer rather than AbortSignal.timeout(): the
+    // latter can't be cleared, so it would abort the (now open) response
+    // body 30s in, reintroducing the very cap this change removes.
+    const connectController = new AbortController();
+    let connectTimedOut = false;
+    const connectTimer = setTimeout(() => {
+      connectTimedOut = true;
+      connectController.abort();
+    }, connectTimeoutMs);
+
+    let upstream: globalThis.Response;
+    try {
+      upstream = await fetch(upstreamUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${userKey}`,
+          Accept: 'text/event-stream',
+        },
+        body: JSON.stringify(stepBody),
+        signal: AbortSignal.any([controller.signal, connectController.signal]),
+      });
+    } catch (err: any) {
+      // Client went away — nothing to report, and writing would throw.
+      if (err.name === 'AbortError' && !connectTimedOut) return null;
+      const message = connectTimedOut
+        ? 'upstream request timed out'
+        : err.message || 'upstream fetch failed';
+      writer.write({ type: 'error', errorText: message });
+      return { text: '', toolCalls: [] };
+    } finally {
+      // Headers are in (or the fetch failed) — the body read is governed
+      // by the idle timer from here on.
+      clearTimeout(connectTimer);
+    }
+
+    if (!upstream.ok || !upstream.body) {
+      const errText = await upstream.text().catch(() => '');
+      writer.write({
+        type: 'error',
+        errorText: `upstream ${upstream.status}: ${errText || upstream.statusText}`,
+      });
+      return { text: '', toolCalls: [] };
+    }
+
+    const nodeStream = Readable.fromWeb(upstream.body as any);
+    const decoder = new TextDecoder();
+    let buffer = '';
+    // One idle timer for the whole read loop, reset after every chunk.
+    // Aborting it ends the loop via the same AbortError path below; the
+    // flag distinguishes "upstream went quiet" from "client disconnected".
+    let idleTimedOut = false;
+    let failed = false;
+    let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    const resetIdleTimer = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        idleTimedOut = true;
+        nodeStream.destroy(new Error('upstream stream idle'));
+      }, idleTimeoutMs);
+    };
+
+    try {
+      resetIdleTimer();
+      for await (const chunkBuf of nodeStream) {
+        resetIdleTimer();
+        buffer += decoder.decode(chunkBuf as Buffer, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const payload = trimmed.slice(5).trim();
+          if (payload === '[DONE]') continue;
+
+          let raw: any;
+          try {
+            raw = JSON.parse(payload);
+          } catch {
+            continue; // partial JSON — skip, next chunk reassembles
+          }
+
+          const normalized = parseLiteLLMChunk(raw);
+          if (!normalized) continue;
+          if (normalized.delta) text += normalized.delta;
+          for (const tc of normalized.toolCalls ?? []) {
+            const call = (toolCalls[tc.index ?? 0] ??= {
+              id: '',
+              name: '',
+              arguments: '',
+            });
+            if (tc.id) call.id = tc.id;
+            if (tc.function?.name) call.name += tc.function.name;
+            if (tc.function?.arguments) call.arguments += tc.function.arguments;
+          }
+          for (const uiChunk of toUIMessageChunks(normalized, state)) {
+            writer.write(uiChunk);
+          }
+        }
+      }
+    } catch (err: any) {
+      if (idleTimedOut) {
+        writer.write({ type: 'error', errorText: 'upstream stream timed out' });
+      } else if (err.name !== 'AbortError') {
+        writer.write({
+          type: 'error',
+          errorText: err.message || 'stream read failed',
+        });
+      }
+      failed = true;
+    } finally {
+      if (idleTimer) clearTimeout(idleTimer);
+    }
+
+    if (state.textStarted) {
+      writer.write({ type: 'text-end', id: state.textId });
+    }
+    if (failed) return { text, toolCalls: [] };
+    // Sparse `index` values would leave holes; some providers omit ids.
+    return {
+      text,
+      toolCalls: toolCalls
+        .filter(Boolean)
+        .map((c, i) => ({ ...c, id: c.id || `call_${textId}_${i}` })),
+    };
+  }
 
   await pipeUIMessageStreamToResponse({ response: res, stream });
 }

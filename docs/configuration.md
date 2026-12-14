@@ -47,12 +47,20 @@ litellm:
 | `teamRequired` | boolean | `true` | Conversation keys must be bound to one of the caller's LiteLLM teams. Set to `false` to allow personal keys without a team. Keep it aligned with the governance plugin's `litellm.keyGeneration.teamRequired`. |
 | `excludedModels` | string[] | — | Models hidden from the model picker. Case-insensitive exact names; a trailing `*` matches a prefix. Use it for models registered in LiteLLM that can't be called with a virtual key. |
 | `multimodalModels` | string[] | name heuristic | Models that accept image attachments. Without it, a name-based guess is used; messages with images to other models are rejected with a clear error. |
+| `actions.enabled` | boolean | `false` | Let the model call Backstage actions (the Actions Registry, the same one the MCP actions plugin serves) during a turn, as the signed-in user, so catalog permissions apply. Only read-only, non-destructive actions are offered. Calls show up in the answer as tool steps. |
 | `persistence.enabled` | boolean | `false` | Store conversations in the plugin's database table `chat_threads`, so they follow the user across browsers. The browser keeps a local copy either way. |
 | `persistence.ttlDays` | number | `30` | Delete stored conversations after this many days without activity. `0` keeps them forever. The cleanup runs on the Backstage scheduler, once across replicas. |
 | `skills.sources` | `{ type }[]` | `bundled`, `catalog` | Where skills come from, in order of precedence. `bundled` reads `SKILL.md` folders shipped with the backend; `catalog` reads `chat-skill` Component entities. |
 | `skills.bundledPath` | string | package `skills/` | Folder to read bundled skills from instead of the ones shipped with the package. |
 
 ## Things to decide before turning features on
+
+- **Backstage actions** (`actions.enabled`) need models that support
+  function calling: with LiteLLM's `drop_params: true`, other models
+  silently drop the tools and answer without them. Which actions exist
+  depends on the backend plugins installed in your Backstage app. A turn
+  makes at most 5 model round-trips, and each tool result is capped at
+  50,000 characters, so turns that use tools cost more tokens.
 
 - **Server-side storage** (`persistence.enabled`) stores full conversation
   text in your Backstage database, in plain text. There is no bulk "delete

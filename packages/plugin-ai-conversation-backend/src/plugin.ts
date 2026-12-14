@@ -1,4 +1,5 @@
 import { coreServices, createBackendPlugin } from '@backstage/backend-plugin-api';
+import { actionsServiceRef } from '@backstage/backend-plugin-api/alpha';
 import { catalogServiceRef } from '@backstage/plugin-catalog-node';
 import { createRouter } from './router';
 
@@ -15,6 +16,8 @@ export const aiConversationPlugin = createBackendPlugin({
         database: coreServices.database,
         urlReader: coreServices.urlReader,
         scheduler: coreServices.scheduler,
+        httpAuth: coreServices.httpAuth,
+        actions: actionsServiceRef,
       },
       async init({
         httpRouter,
@@ -25,6 +28,8 @@ export const aiConversationPlugin = createBackendPlugin({
         database,
         urlReader,
         scheduler,
+        httpAuth,
+        actions,
       }) {
         const router = await createRouter({
           config,
@@ -34,6 +39,8 @@ export const aiConversationPlugin = createBackendPlugin({
           database,
           urlReader,
           scheduler,
+          httpAuth,
+          actions,
         });
         httpRouter.use(router);
       },

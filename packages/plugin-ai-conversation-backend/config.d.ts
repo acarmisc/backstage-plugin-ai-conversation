@@ -110,6 +110,18 @@ export interface Config {
       multimodalModels?: string[];
 
       /**
+       * Lets the model call Backstage actions (the Actions Registry that
+       * the MCP actions plugin also serves) during a chat turn, as the
+       * signed-in user. Only read-only, non-destructive actions are offered.
+       * Off by default: the selected models must support function calling.
+       * @visibility backend
+       */
+      actions?: {
+        /** Defaults to false. */
+        enabled?: boolean;
+      };
+
+      /**
        * Model ids hidden from the model picker. Case-insensitive exact
        * match against the LiteLLM model name; entries ending in `*` are
        * treated as prefixes. Use this to hide models that are registered in

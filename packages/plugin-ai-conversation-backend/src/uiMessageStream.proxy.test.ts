@@ -58,10 +58,7 @@ function decodeChunk(chunk: unknown): string {
 
 /** Builds a Response whose body emits the given SSE frames, optionally
  * pausing between them (to exercise the idle timer). */
-function sseResponse(
-  frames: string[],
-  opts: { delayMs?: number } = {},
-): Response {
+function sseResponse(frames: string[], opts: { delayMs?: number } = {}): Response {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -120,7 +117,9 @@ describe('proxyUIMessageStream', () => {
       userKey: 'k',
       res: res as any,
       logger: silentLogger,
-      prelude: [{ type: 'data-citations', data: [{ filename: 'a.md', score: 1, text: 't' }] } as any],
+      prelude: [
+        { type: 'data-citations', data: [{ filename: 'a.md', score: 1, text: 't' }] } as any,
+      ],
     });
     await res.finished;
 
@@ -129,9 +128,7 @@ describe('proxyUIMessageStream', () => {
   });
 
   it('surfaces a non-ok upstream response as an error chunk', async () => {
-    globalThis.fetch = jest.fn(
-      async () => new Response('bad key', { status: 401 }),
-    ) as any;
+    globalThis.fetch = jest.fn(async () => new Response('bad key', { status: 401 })) as any;
 
     const res = new FakeResponse();
     await proxyUIMessageStream({
@@ -187,9 +184,7 @@ describe('proxyUIMessageStream', () => {
         release();
       },
     });
-    globalThis.fetch = jest.fn(
-      async () => new Response(stream, { status: 200 }),
-    ) as any;
+    globalThis.fetch = jest.fn(async () => new Response(stream, { status: 200 })) as any;
 
     const res = new FakeResponse();
     await proxyUIMessageStream({
@@ -259,5 +254,88 @@ describe('proxyUIMessageStream', () => {
     await res.finished;
 
     expect(res.body).not.toContain('timed out');
+  });
+
+  it('runs tool calls and re-sends the conversation with their results', async () => {
+    const toolFrame = (tc: object, finish?: string) =>
+      `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [tc] }, finish_reason: finish }] })}\n\n`;
+    const bodies: any[] = [];
+    globalThis.fetch = jest.fn(async (_url: string, init: any) => {
+      bodies.push(JSON.parse(init.body));
+      return bodies.length === 1
+        ? sseResponse([
+            toolFrame({
+              index: 0,
+              id: 'call_1',
+              function: { name: 'catalog_get', arguments: '{"na' },
+            }),
+            toolFrame({ index: 0, function: { arguments: 'me":"x"}' } }, 'tool_calls'),
+          ])
+        : sseResponse([textFrame('found x')]);
+    }) as any;
+    const execute = jest.fn(async () => ({ kind: 'Component' }));
+
+    const res = new FakeResponse();
+    await proxyUIMessageStream({
+      upstreamUrl: 'http://upstream',
+      upstreamBody: { model: 'm', messages: [{ role: 'user', content: 'q' }] },
+      userKey: 'k',
+      res: res as any,
+      logger: silentLogger,
+      tools: { definitions: [{ type: 'function' }], execute },
+    });
+    await res.finished;
+
+    expect(execute).toHaveBeenCalledWith('catalog_get', { name: 'x' });
+    expect(bodies[0].tools).toHaveLength(1);
+    expect(bodies[1].messages.slice(1)).toEqual([
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          {
+            id: 'call_1',
+            type: 'function',
+            function: { name: 'catalog_get', arguments: '{"name":"x"}' },
+          },
+        ],
+      },
+      { role: 'tool', tool_call_id: 'call_1', content: '{"kind":"Component"}' },
+    ]);
+    expect(res.body).toContain('"tool-input-available"');
+    expect(res.body).toContain('"tool-output-available"');
+    expect(res.body).toContain('found x');
+    expect(res.body.match(/"type":"finish"/g)).toHaveLength(1);
+  });
+
+  it('reports a failing tool to the model and the UI without ending the turn', async () => {
+    let calls = 0;
+    globalThis.fetch = jest.fn(async () =>
+      ++calls === 1
+        ? sseResponse([
+            `data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c', function: { name: 't', arguments: '{}' } }] } }] })}\n\n`,
+          ])
+        : sseResponse([textFrame('sorry')]),
+    ) as any;
+
+    const res = new FakeResponse();
+    await proxyUIMessageStream({
+      upstreamUrl: 'http://upstream',
+      upstreamBody: { messages: [] },
+      userKey: 'k',
+      res: res as any,
+      logger: silentLogger,
+      tools: {
+        definitions: [],
+        execute: async () => {
+          throw new Error('denied');
+        },
+      },
+    });
+    await res.finished;
+
+    expect(res.body).toContain('"tool-output-error"');
+    expect(res.body).toContain('denied');
+    expect(res.body).toContain('sorry');
   });
 });
