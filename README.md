@@ -147,6 +147,7 @@ and streams the model's answer back. Details in
 | `teamRequired` | `true` | Conversations must run on a team key |
 | `excludedModels` | — | Models hidden from the picker (`prefix*` allowed) |
 | `multimodalModels` | heuristic | Models that accept image attachments |
+| `actions.enabled` | `false` | Let the model call read-only Backstage actions as the user |
 | `persistence.enabled` / `ttlDays` | `false` / `30` | Store conversations in the Backstage database |
 | `skills.sources` / `bundledPath` | bundled, catalog | Where skills come from |
 

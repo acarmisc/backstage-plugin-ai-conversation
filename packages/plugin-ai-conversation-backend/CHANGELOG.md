@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.21.0 — 2026-12-14
+
+### Added
+
+- The chat can call Backstage actions (the Actions Registry also served by
+  the MCP actions plugin) during a turn, as the signed-in user. Only
+  read-only, non-destructive actions are offered; up to 5 model round-trips
+  per turn. Opt in with `litellm.aiConversation.actions.enabled`.
+
+### Changed
+
+- The plugin now depends on the Backstage actions service
+  (`actionsServiceRef`), provided by the default backend of recent
+  Backstage releases.
+
 ## 0.20.2 — 2026-12-11
 
 ### Changed

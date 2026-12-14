@@ -2,6 +2,7 @@ import express, { Router, Request, Response } from 'express';
 import { Config } from '@backstage/config';
 import {
   AuthService,
+  HttpAuthService,
   DatabaseService,
   SchedulerService,
   UrlReaderService,
@@ -15,6 +16,8 @@ import {
   LiteLLMClient,
 } from '@acarmisc/backstage-plugin-litellm-backend';
 import { proxyUIMessageStream } from './uiMessageStream';
+import type { ActionsService } from '@backstage/backend-plugin-api/alpha';
+import { loadActionTools, type ChatTools } from './actions';
 import {
   validateAttachments,
   isLikelyMultimodal,
@@ -66,6 +69,9 @@ export interface RouterOptions {
   database: DatabaseService;
   urlReader: UrlReaderService;
   scheduler: SchedulerService;
+  /** Required for `litellm.aiConversation.actions.enabled`. */
+  httpAuth?: HttpAuthService;
+  actions?: ActionsService;
 }
 
 /** Task id for the periodic expired-thread cleanup — must be unique within
@@ -94,6 +100,7 @@ function readChatConfig(config: Config): AiConversationConfig {
     },
     multimodalModels: config.getOptionalStringArray('litellm.aiConversation.multimodalModels'),
     excludedModels: config.getOptionalStringArray('litellm.aiConversation.excludedModels'),
+    actionsEnabled: config.getOptionalBoolean('litellm.aiConversation.actions.enabled') ?? false,
   };
 }
 
@@ -119,7 +126,8 @@ function lastUserText(messages: Array<{ role: string; content: string }>): strin
 }
 
 export async function createRouter(options: RouterOptions): Promise<Router> {
-  const { config, logger, auth, catalog, database, urlReader, scheduler } = options;
+  const { config, logger, auth, catalog, database, urlReader, scheduler, httpAuth, actions } =
+    options;
   const chatConfig = readChatConfig(config);
   const scm = ScmIntegrations.fromConfig(config);
   const promptDeps = { reader: urlReader, scm };
@@ -938,12 +946,25 @@ export async function createRouter(options: RouterOptions): Promise<Router> {
       if (body.reasoning_effort) {
         chatBody.reasoning_effort = body.reasoning_effort;
       }
+
+      let tools: ChatTools | undefined;
+      if (chatConfig.actionsEnabled && actions && httpAuth) {
+        try {
+          // The user's own credentials, so actions see only what they may.
+          const credentials = await httpAuth.credentials(req, { allow: ['user'] });
+          tools = await loadActionTools(actions, credentials);
+        } catch (err: any) {
+          // Like retrieval: a registry outage degrades to plain chat.
+          logger.warn(`Backstage actions unavailable; continuing without tools: ${err.message}`);
+        }
+      }
       await proxyUIMessageStream({
         upstreamUrl: `${base}/v1/chat/completions`,
         upstreamBody: chatBody,
         userKey: body.user_key,
         res,
         logger,
+        tools,
         prelude: searchResults.length
           ? [{ type: 'data-citations', data: searchResults } as const]
           : undefined,

@@ -89,7 +89,7 @@ The chat plugin reuses all of this by **importing from the govai package**, not 
 | `/feedback` | POST | Upserts a thumbs-up/down vote (with a Q&A snapshot) on an assistant message. |
 | `/feedback/summary` | GET | Aggregate up/down counts for the analytics page. |
 | `/usage/summary` | GET | Turn counts grouped by skill or model (`?groupBy=skill|model&range=`). |
-| `/chat/stream/v2` | POST | Streaming chat proxy, AI SDK UI Message Stream Protocol response. The sole chat-streaming route — the pre-migration raw-SSE `/chat/stream` and non-streaming `/chat/completions` routes were removed once the frontend fully moved onto this one. Accepts optional `skill_id`, `tone_id`, `focus_id`, `verbosity_id` (composed server-side into one system message, in that order, skill first — see `composeSystemPrompt` in `router.ts`), and `reasoning_effort` (`low`\|`medium`\|`high`, forwarded to LiteLLM as-is, not composed into the prompt). |
+| `/chat/stream/v2` | POST | Streaming chat proxy, AI SDK UI Message Stream Protocol response. When `litellm.aiConversation.actions.enabled`, the read-only Backstage actions (`actionsServiceRef`, listed and invoked with the caller's credentials — see `actions.ts`) are offered as OpenAI tools, and the proxy runs the tool-call loop (max 5 round-trips, last one without tools) emitting `tool-input-available`/`tool-output-available` chunks. The sole chat-streaming route — the pre-migration raw-SSE `/chat/stream` and non-streaming `/chat/completions` routes were removed once the frontend fully moved onto this one. Accepts optional `skill_id`, `tone_id`, `focus_id`, `verbosity_id` (composed server-side into one system message, in that order, skill first — see `composeSystemPrompt` in `router.ts`), and `reasoning_effort` (`low`\|`medium`\|`high`, forwarded to LiteLLM as-is, not composed into the prompt). |
 | `/threads` | GET | Lists the authenticated user's persisted threads (`?limit=&offset=`, capped at 500). 404 when `litellm.aiConversation.persistence.enabled` is false. |
 | `/threads/:id` | PUT | Upserts a thread (title/pinned/data — `data` is opaque JSON, size-capped at 1MB). 404 when persistence is disabled. |
 | `/threads/:id` | DELETE | Deletes one persisted thread, scoped to the authenticated user. 404 when persistence is disabled. |
@@ -347,6 +347,7 @@ backstage-plugin-ai-conversation/
             ├── uiMessageStream.ts         # SSE proxy + AI SDK UI Message Stream adapter
             ├── rag.ts                     # two-step retrieval + context injection
             ├── attachments.ts             # image validation + OpenAI content mapping
+            ├── actions.ts                 # Backstage actions registry → chat tools
             ├── skills.ts                  # bundled + catalog skill sources
             ├── traits.ts                  # tone/focus/verbosity registries
             ├── urlContext.ts              # SSRF-guarded `#url` fetch
